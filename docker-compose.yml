@@ -1,0 +1,87 @@
+services:
+  gluetun:
+    image: qmcgaw/gluetun:v3.40.0
+    container_name: gluetun
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    volumes:
+      - gluetun_state:/gluetun
+    environment:
+      - GLUETUN_CONTROL_API_KEY=${GLUETUN_CONTROL_API_KEY}
+      - GLUETUN_CONTROL_API_ENABLED=true
+      - VPN_SERVICE_PROVIDER=protonvpn
+      - VPN_TYPE=wireguard
+      - WIREGUARD_PRIVATE_KEY=${PROTON_WG_PRIVATE_KEY}
+      - SERVER_COUNTRIES=Bulgaria
+      - VPN_PORT_FORWARDING=on
+      - VPN_PORT_FORWARDING_PROVIDER=protonvpn
+      - PORT_FORWARD_ONLY=on
+      - VPN_PORT_FORWARDING_STATUS_FILE=/gluetun/forwarded_port
+      - VPN_PORT_FORWARDING_UP_COMMAND=/bin/sh -c "echo '{{PORTS}}' > /gluetun/forwarded_port"
+    restart: unless-stopped
+
+  gluetrans:
+    image: miklosbagi/gluetrans:latest
+    container_name: gluetrans
+    environment:
+      - GLUETUN_CONTROL_ENDPOINT=http://127.0.0.1:8000
+      - GLUETUN_HEALTH_ENDPOINT=http://127.0.0.1:9999
+      - GLUETUN_CONTROL_API_KEY=${GLUETUN_CONTROL_API_KEY}
+      - TRANSMISSION_ENDPOINT=http://127.0.0.1:9091/transmission/rpc
+      - TRANSMISSION_USER=${TRANSMISSION_USER}
+      - TRANSMISSION_PASS=${TRANSMISSION_PASS}
+      - PEERPORT_CHECK_INTERVAL=30
+      - GLUETUN_PICK_NEW_SERVER_AFTER=15
+      - FORCED_COUNTRY_JUMP=0
+    network_mode: service:gluetun
+    depends_on:
+      - gluetun
+      - transmission
+  
+  tailscale:
+    image: tailscale/tailscale:latest
+    container_name: tailscale
+    network_mode: service:gluetun
+    depends_on:
+      - gluetun
+      - transmission
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    volumes:
+      - tailscale_state:/var/lib/tailscale
+    environment:
+      - TS_STATE_DIR=/var/lib/tailscale
+      - TS_AUTHKEY=${TS_AUTHKEY}
+      - TS_HOSTNAME=nflix-dlrr
+      - TS_ACCEPT_DNS=false
+    restart: unless-stopped
+
+  transmission:
+    image: linuxserver/transmission:4.0.6
+    container_name: transmission
+    network_mode: service:gluetun
+    depends_on:
+      - gluetun
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=America/Chicago
+      - DOCKER_MODS=linuxserver/mods:transmission-floodui|lscr.io/linuxserver/mods:universal-unrar6
+      - TRANSMISSION_RPC_AUTHENTICATION_REQUIRED=true
+      - TRANSMISSION_RPC_USERNAME=${TRANSMISSION_USER}
+      - TRANSMISSION_RPC_PASSWORD=${TRANSMISSION_PASS}
+    volumes:
+      - transmission_config:/config
+      - ${TRANSMISSION_DOWNLOADS}:/downloads
+      - ${TRANSMISSION_WATCH}:/watch
+      - gluetun_state:/gluetun:ro
+    restart: unless-stopped
+
+volumes:
+  gluetun_state:
+  tailscale_state:
+  transmission_config:
